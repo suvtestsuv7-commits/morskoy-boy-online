@@ -24,6 +24,8 @@ from ai import AIDifficulty
 
 from .sound import SoundManager
 
+DEFAULT_SERVER_URL = "wss://battleship-online-server-jrwt.onrender.com/ws"
+
 
 @dataclass
 class GameSettings:
@@ -37,7 +39,7 @@ class GameSettings:
     show_last_shot: bool = True
     default_ai_difficulty: str = AIDifficulty.MEDIUM.value
     player_name: str = "Капитан"
-    server_url: str = "ws://localhost:8000/ws"
+    server_url: str = DEFAULT_SERVER_URL
     menu_music_path: str = ""
     battle_music_path: str = ""
 
@@ -190,10 +192,10 @@ class SettingsDialog(QDialog):
         srv_lbl = QLabel("Адрес сервера:")
         srv_lbl.setStyleSheet("background: transparent;")
         self._server_edit = QLineEdit(current.server_url)
-        self._server_edit.setPlaceholderText("wss://your-app.onrender.com/ws")
+        self._server_edit.setPlaceholderText(DEFAULT_SERVER_URL)
         reset_srv_btn = QPushButton("Сброс")
         reset_srv_btn.clicked.connect(
-            lambda: self._server_edit.setText("ws://localhost:8000/ws")
+            lambda: self._server_edit.setText(DEFAULT_SERVER_URL)
         )
         srv_row.addWidget(srv_lbl)
         srv_row.addWidget(self._server_edit, 1)
@@ -269,7 +271,7 @@ class SettingsDialog(QDialog):
         super().reject()
 
     def result_settings(self) -> GameSettings:
-        url = self._server_edit.text().strip() or "ws://localhost:8000/ws"
+        url = self._server_edit.text().strip() or DEFAULT_SERVER_URL
         if not (url.startswith("ws://") or url.startswith("wss://")):
             url = "wss://" + url
         name = self._name_edit.text().strip() or "Капитан"

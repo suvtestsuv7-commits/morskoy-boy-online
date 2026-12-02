@@ -28,7 +28,7 @@ from ai import AIDifficulty, BattleshipAI
 from core import Board, Orientation, ShotOutcome, format_coord
 
 from .network import LocalServerHost, NetworkClient
-from .settings_dialog import GameSettings, SettingsDialog
+from .settings_dialog import DEFAULT_SERVER_URL, GameSettings, SettingsDialog
 from .sound import SoundManager
 from .styles import APP_STYLESHEET
 from .widgets import BoardMode, BoardWidget, FleetPlacementPanel, FleetStatusBar
@@ -280,9 +280,9 @@ class MainWindow(QMainWindow):
         srv_row = QHBoxLayout()
         srv_lbl = QLabel("Сервер:")
         srv_lbl.setStyleSheet("background: transparent;")
-        default_url = str(self._settings.value("server_url", "ws://localhost:8000/ws"))
+        default_url = self._game_settings.server_url
         self._server_url_input = QLineEdit(default_url)
-        self._server_url_input.setPlaceholderText("wss://your-app.onrender.com/ws")
+        self._server_url_input.setPlaceholderText(DEFAULT_SERVER_URL)
         srv_row.addWidget(srv_lbl)
         srv_row.addWidget(self._server_url_input, 1)
         on_layout.addLayout(srv_row)
@@ -543,6 +543,13 @@ class MainWindow(QMainWindow):
     # Общие действия и настройки
     # ------------------------------------------------------------------
     def _load_settings(self) -> GameSettings:
+        saved_url = str(self._settings.value("server_url", DEFAULT_SERVER_URL)).strip()
+        if not _as_bool(self._settings.value("cloud_url_migrated", False), False):
+            if not saved_url or saved_url in ("ws://localhost:8000/ws", "ws://127.0.0.1:8000/ws"):
+                saved_url = DEFAULT_SERVER_URL
+                self._settings.setValue("server_url", saved_url)
+            self._settings.setValue("cloud_url_migrated", True)
+
         return GameSettings(
             music_enabled=_as_bool(self._settings.value("music_enabled", True), True),
             music_volume=max(0, min(100, _as_int(self._settings.value("music_volume", 45), 45))),
@@ -554,7 +561,7 @@ class MainWindow(QMainWindow):
                 self._settings.value("default_ai_difficulty", AIDifficulty.MEDIUM.value)
             ),
             player_name=str(self._settings.value("player_name", "Капитан")),
-            server_url=str(self._settings.value("server_url", "ws://localhost:8000/ws")),
+            server_url=saved_url or DEFAULT_SERVER_URL,
             menu_music_path=str(self._settings.value("menu_music_path", "")),
             battle_music_path=str(self._settings.value("battle_music_path", "")),
         )
@@ -674,7 +681,7 @@ class MainWindow(QMainWindow):
         if checked:
             self._server_url_input.setText("ws://127.0.0.1:8000/ws")
         else:
-            saved_url = str(self._settings.value("server_url", "ws://localhost:8000/ws"))
+            saved_url = str(self._settings.value("server_url", DEFAULT_SERVER_URL))
             self._server_url_input.setText(saved_url)
 
     def _return_to_menu(self) -> None:
@@ -850,7 +857,7 @@ class MainWindow(QMainWindow):
 
     def _save_online_prefs(self) -> tuple[str, str]:
         name = self._name_input.text().strip() or "Капитан"
-        url = self._server_url_input.text().strip() or "ws://localhost:8000/ws"
+        url = self._server_url_input.text().strip() or DEFAULT_SERVER_URL
         if not (url.startswith("ws://") or url.startswith("wss://")):
             url = "wss://" + url
             self._server_url_input.setText(url)
