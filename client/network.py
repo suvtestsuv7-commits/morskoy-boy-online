@@ -114,35 +114,53 @@ class NetworkClient(QObject):
             self.status_changed.emit(
                 "Подключение к серверу (облако может просыпаться до 60 сек)..."
             )
-        try:
-            async with websockets.connect(
-                url,
-                open_timeout=65,
-                ping_interval=20,
-                ping_timeout=20,
-            ) as ws:
-                if not self._is_active(session_id, stop_event):
-                    await ws.close()
-                    return
-                self._ws = ws
-                self.connected.emit()
-                async for raw in ws:
+
+        is_cloud = url.startswith("wss://")
+        started_at = time.monotonic()
+        deadline = started_at + (75.0 if is_cloud else 0.0)
+        attempt = 0
+
+        while self._is_active(session_id, stop_event):
+            attempt += 1
+            try:
+                async with websockets.connect(
+                    url,
+                    open_timeout=35 if is_cloud else 15,
+                    ping_interval=20,
+                    ping_timeout=20,
+                ) as ws:
                     if not self._is_active(session_id, stop_event):
-                        break
-                    try:
-                        data = json.loads(raw)
-                    except json.JSONDecodeError:
-                        continue
-                    if isinstance(data, dict) and self._is_active(session_id, stop_event):
-                        self.message_received.emit(data)
-        except asyncio.CancelledError:
-            return
-        except Exception as exc:
-            if self._is_active(session_id, stop_event):
+                        await ws.close()
+                        return
+                    self._ws = ws
+                    self.connected.emit()
+                    async for raw in ws:
+                        if not self._is_active(session_id, stop_event):
+                            break
+                        try:
+                            data = json.loads(raw)
+                        except json.JSONDecodeError:
+                            continue
+                        if isinstance(data, dict) and self._is_active(session_id, stop_event):
+                            self.message_received.emit(data)
+                    if self._is_active(session_id, stop_event):
+                        self.disconnected.emit("Соединение с сервером закрыто")
+                    return
+            except asyncio.CancelledError:
+                return
+            except Exception as exc:
+                if not self._is_active(session_id, stop_event):
+                    return
+                now = time.monotonic()
+                if is_cloud and now < deadline:
+                    elapsed = int(now - started_at)
+                    self.status_changed.emit(
+                        f"Сервер просыпается, повторная попытка... ({elapsed} сек)"
+                    )
+                    await asyncio.sleep(2.5)
+                    continue
                 self.connection_error.emit(f"Не удалось подключиться: {exc}")
-            return
-        if self._is_active(session_id, stop_event):
-            self.disconnected.emit("Соединение с сервером закрыто")
+                return
 
 
 class LocalServerHost:

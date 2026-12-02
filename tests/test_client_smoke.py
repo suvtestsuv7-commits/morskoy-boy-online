@@ -208,17 +208,21 @@ def test_two_mainwindows_online_match_smoke():
         assert condition(), "Таймаут ожидания сетевого события в GUI"
 
     try:
-        # w1 создаёт комнату
-        w1._server_url_input.setText(url)
-        w1._host_local_chk.setChecked(False)
+        # w1 создаёт лобби
+        w1._game_settings.server_url = url
+        w1._game_settings.host_local_server = False
         w1._create_online_room()
         pump(lambda: bool(w1._current_room_code))
         code = w1._current_room_code
+        assert len(code) == 4
 
-        # w2 подключается по коду
-        w2._server_url_input.setText(url)
-        w2._host_local_chk.setChecked(False)
-        w2._room_code_input.setText(code)
+        # w2 вводит код в нижнем регистре -> автоперевод в верхний регистр и вход
+        w2._game_settings.server_url = url
+        w2._game_settings.host_local_server = False
+        w2._uppercase_room_code(code.lower())
+        w2._room_code_input.setText(code.lower())
+        w2._uppercase_room_code(w2._room_code_input.text())
+        assert w2._room_code_input.text() == code
         w2._join_online_room()
         pump(lambda: w1._stack.currentIndex() == 2 and w2._stack.currentIndex() == 2)
 

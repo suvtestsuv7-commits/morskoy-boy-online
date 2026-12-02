@@ -40,6 +40,7 @@ class GameSettings:
     default_ai_difficulty: str = AIDifficulty.MEDIUM.value
     player_name: str = "Капитан"
     server_url: str = DEFAULT_SERVER_URL
+    host_local_server: bool = False
     menu_music_path: str = ""
     battle_music_path: str = ""
 
@@ -193,14 +194,23 @@ class SettingsDialog(QDialog):
         srv_lbl.setStyleSheet("background: transparent;")
         self._server_edit = QLineEdit(current.server_url)
         self._server_edit.setPlaceholderText(DEFAULT_SERVER_URL)
-        reset_srv_btn = QPushButton("Сброс")
-        reset_srv_btn.clicked.connect(
-            lambda: self._server_edit.setText(DEFAULT_SERVER_URL)
-        )
+        self._server_edit.setEnabled(not current.host_local_server)
+        reset_srv_btn = QPushButton("Облако")
+        reset_srv_btn.setToolTip("Вернуть облачный сервер по умолчанию")
+        reset_srv_btn.clicked.connect(self._reset_to_cloud_server)
         srv_row.addWidget(srv_lbl)
         srv_row.addWidget(self._server_edit, 1)
         srv_row.addWidget(reset_srv_btn)
         net_layout.addLayout(srv_row)
+
+        self._local_host_chk = QCheckBox(
+            "Запускать встроенный сервер на этом ПК (только для LAN / Radmin VPN)"
+        )
+        self._local_host_chk.setChecked(current.host_local_server)
+        self._local_host_chk.toggled.connect(
+            lambda checked: self._server_edit.setEnabled(not checked)
+        )
+        net_layout.addWidget(self._local_host_chk)
 
         layout.addWidget(net_card)
 
@@ -236,6 +246,10 @@ class SettingsDialog(QDialog):
         row.addWidget(clear_btn)
         parent_layout.addLayout(row)
         return edit
+
+    def _reset_to_cloud_server(self) -> None:
+        self._local_host_chk.setChecked(False)
+        self._server_edit.setText(DEFAULT_SERVER_URL)
 
     def _browse_music(self, target_edit: QLineEdit) -> None:
         file_path, _ = QFileDialog.getOpenFileName(
@@ -285,6 +299,7 @@ class SettingsDialog(QDialog):
             default_ai_difficulty=str(self._diff_combo.currentData()),
             player_name=name,
             server_url=url,
+            host_local_server=self._local_host_chk.isChecked(),
             menu_music_path=self._menu_music_edit.text().strip(),
             battle_music_path=self._battle_music_edit.text().strip(),
         )

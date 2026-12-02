@@ -268,44 +268,40 @@ class MainWindow(QMainWindow):
         on_title.setObjectName("SectionTitle")
         on_layout.addWidget(on_title)
 
+        on_desc = QLabel(
+            "Создайте лобби и передайте 4-значный код другу — "
+            "или введите код друга для быстрого подключения."
+        )
+        on_desc.setStyleSheet("color: #94A3B8; background: transparent;")
+        on_desc.setWordWrap(True)
+        on_layout.addWidget(on_desc)
+
         name_row = QHBoxLayout()
         name_lbl = QLabel("Ваше имя:")
         name_lbl.setStyleSheet("background: transparent;")
-        self._name_input = QLineEdit(str(self._settings.value("player_name", "Капитан")))
+        self._name_input = QLineEdit(self._game_settings.player_name)
         self._name_input.setMaxLength(20)
         name_row.addWidget(name_lbl)
         name_row.addWidget(self._name_input, 1)
         on_layout.addLayout(name_row)
 
-        srv_row = QHBoxLayout()
-        srv_lbl = QLabel("Сервер:")
-        srv_lbl.setStyleSheet("background: transparent;")
-        default_url = self._game_settings.server_url
-        self._server_url_input = QLineEdit(default_url)
-        self._server_url_input.setPlaceholderText(DEFAULT_SERVER_URL)
-        srv_row.addWidget(srv_lbl)
-        srv_row.addWidget(self._server_url_input, 1)
-        on_layout.addLayout(srv_row)
+        on_layout.addStretch()
 
-        self._host_local_chk = QCheckBox(
-            "Запустить встроенный сервер на этом ПК (для LAN / Radmin VPN)"
-        )
-        self._host_local_chk.toggled.connect(self._on_local_host_toggled)
-        on_layout.addWidget(self._host_local_chk)
-
-        create_room_btn = QPushButton("Создать комнату")
+        create_room_btn = QPushButton("➕ Создать лобби")
         create_room_btn.setObjectName("SuccessBtn")
-        create_room_btn.setMinimumHeight(42)
+        create_room_btn.setMinimumHeight(44)
         create_room_btn.clicked.connect(self._create_online_room)
         on_layout.addWidget(create_room_btn)
 
         join_row = QHBoxLayout()
         self._room_code_input = QLineEdit()
-        self._room_code_input.setPlaceholderText("Код комнаты (напр. A7K2)")
-        self._room_code_input.setMaxLength(8)
-        join_btn = QPushButton("Войти по коду")
+        self._room_code_input.setPlaceholderText("4-значный код (напр. A7K2)")
+        self._room_code_input.setMaxLength(6)
+        self._room_code_input.textEdited.connect(self._uppercase_room_code)
+        self._room_code_input.returnPressed.connect(self._join_online_room)
+        join_btn = QPushButton("Подключиться")
         join_btn.setObjectName("PrimaryBtn")
-        join_btn.setMinimumHeight(40)
+        join_btn.setMinimumHeight(42)
         join_btn.clicked.connect(self._join_online_room)
         join_row.addWidget(self._room_code_input, 1)
         join_row.addWidget(join_btn)
@@ -562,6 +558,9 @@ class MainWindow(QMainWindow):
             ),
             player_name=str(self._settings.value("player_name", "Капитан")),
             server_url=saved_url or DEFAULT_SERVER_URL,
+            host_local_server=_as_bool(
+                self._settings.value("host_local_server", False), False
+            ),
             menu_music_path=str(self._settings.value("menu_music_path", "")),
             battle_music_path=str(self._settings.value("battle_music_path", "")),
         )
@@ -599,8 +598,6 @@ class MainWindow(QMainWindow):
             self._ai_diff_combo.setCurrentIndex(diff_idx)
 
         self._name_input.setText(cfg.player_name)
-        if not self._host_local_chk.isChecked():
-            self._server_url_input.setText(cfg.server_url)
 
         if save:
             self._settings.setValue("music_enabled", cfg.music_enabled)
@@ -612,12 +609,13 @@ class MainWindow(QMainWindow):
             self._settings.setValue("default_ai_difficulty", cfg.default_ai_difficulty)
             self._settings.setValue("player_name", cfg.player_name)
             self._settings.setValue("server_url", cfg.server_url)
+            self._settings.setValue("host_local_server", cfg.host_local_server)
             self._settings.setValue("menu_music_path", cfg.menu_music_path)
             self._settings.setValue("battle_music_path", cfg.battle_music_path)
 
     def _open_settings(self) -> None:
         self._sound.play("click")
-        # Синхронизируем актуальные имя и URL из главного меню перед открытием
+        # Синхронизируем актуальные имя и сложность из главного меню перед открытием
         current = GameSettings(
             music_enabled=self._sound.music_enabled,
             music_volume=round(self._sound.music_volume * 100),
@@ -627,11 +625,8 @@ class MainWindow(QMainWindow):
             show_last_shot=self._game_settings.show_last_shot,
             default_ai_difficulty=AIDifficulty(self._ai_diff_combo.currentData()).value,
             player_name=self._name_input.text().strip() or self._game_settings.player_name,
-            server_url=(
-                self._game_settings.server_url
-                if self._host_local_chk.isChecked()
-                else (self._server_url_input.text().strip() or self._game_settings.server_url)
-            ),
+            server_url=self._game_settings.server_url,
+            host_local_server=self._game_settings.host_local_server,
             menu_music_path=self._game_settings.menu_music_path,
             battle_music_path=self._game_settings.battle_music_path,
         )
@@ -676,13 +671,14 @@ class MainWindow(QMainWindow):
         if self._stack.currentIndex() == 2 and self._rotate_btn.isEnabled():
             self._placement_board.toggle_orientation()
 
-    def _on_local_host_toggled(self, checked: bool) -> None:
-        self._server_url_input.setEnabled(not checked)
-        if checked:
-            self._server_url_input.setText("ws://127.0.0.1:8000/ws")
-        else:
-            saved_url = str(self._settings.value("server_url", DEFAULT_SERVER_URL))
-            self._server_url_input.setText(saved_url)
+    def _uppercase_room_code(self, text: str) -> None:
+        upper = text.upper()
+        if upper != text:
+            pos = self._room_code_input.cursorPosition()
+            self._room_code_input.blockSignals(True)
+            self._room_code_input.setText(upper)
+            self._room_code_input.setCursorPosition(pos)
+            self._room_code_input.blockSignals(False)
 
     def _return_to_menu(self) -> None:
         self._ai_timer.stop()
@@ -857,19 +853,20 @@ class MainWindow(QMainWindow):
 
     def _save_online_prefs(self) -> tuple[str, str]:
         name = self._name_input.text().strip() or "Капитан"
-        url = self._server_url_input.text().strip() or DEFAULT_SERVER_URL
+        url = (self._game_settings.server_url or DEFAULT_SERVER_URL).strip()
         if not (url.startswith("ws://") or url.startswith("wss://")):
             url = "wss://" + url
-            self._server_url_input.setText(url)
+        self._game_settings.player_name = name
+        self._game_settings.server_url = url
         self._settings.setValue("player_name", name)
-        if not self._host_local_chk.isChecked():
-            self._settings.setValue("server_url", url)
+        self._settings.setValue("server_url", url)
         return name, url
 
     def _create_online_room(self) -> None:
+        self._sound.play("click")
         name, url = self._save_online_prefs()
         self._game_mode = GameMode.ONLINE
-        if self._host_local_chk.isChecked():
+        if self._game_settings.host_local_server:
             try:
                 self._local_server.start()
             except RuntimeError as exc:
@@ -880,14 +877,14 @@ class MainWindow(QMainWindow):
             url = "ws://127.0.0.1:8000/ws"
             ip = self._local_server.get_local_ip()
             self._lobby_ip_lbl.setText(
-                f"Встроенный сервер запущен. Для игры по локальной сети/VPN адрес для друга:\nws://{ip}:8000/ws"
+                f"Встроенный сервер запущен. Для игры по LAN/VPN адрес для друга:\nws://{ip}:8000/ws"
             )
             self._lobby_ip_lbl.show()
         else:
             self._lobby_ip_lbl.hide()
 
         self._pending_action = {"type": "create_room", "name": name}
-        self._lobby_title_lbl.setText("Создание комнаты...")
+        self._lobby_title_lbl.setText("Создание лобби...")
         self._lobby_code_lbl.setText("....")
         self._copy_code_btn.setEnabled(False)
         self._lobby_status_lbl.setText("Подключение к серверу...")
@@ -896,9 +893,10 @@ class MainWindow(QMainWindow):
         self._network.connect_to(url)
 
     def _join_online_room(self) -> None:
+        self._sound.play("click")
         code = self._room_code_input.text().strip().upper()
-        if not code:
-            QMessageBox.warning(self, "Код комнаты", "Введите код комнаты для подключения.")
+        if len(code) < 4:
+            QMessageBox.warning(self, "Код лобби", "Введите 4-значный код лобби для подключения.")
             return
         name, url = self._save_online_prefs()
         self._game_mode = GameMode.ONLINE
